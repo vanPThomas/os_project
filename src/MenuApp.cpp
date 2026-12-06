@@ -1,17 +1,55 @@
 #include "MenuApp.h"
 
+namespace {
+// Convert elapsed microseconds to seconds without a 64-bit division runtime.
+uint32_t seconds_from_us(uint64_t us) {
+    uint32_t r=0, q=0;
+    for (int bit=63;bit>=0;--bit) {
+        // Split halves so the compiler never needs a variable 64-bit shift.
+        uint32_t half = bit >= 32 ? static_cast<uint32_t>(us >> 32) : static_cast<uint32_t>(us);
+        r = (r<<1) | ((half >> (bit & 31)) & 1u);
+        q <<= 1;
+        if (r >= 1000000u) { r -= 1000000u; q |= 1u; }
+    }
+    return q;
+}
+char* decimal(char* dst, uint32_t value, unsigned min_digits=1) {
+    char reversed[10]; unsigned n=0;
+    do { uint32_t q = value / 10u; reversed[n++] = char('0'+value-q*10u); value=q; }
+    while (value);
+    while (n<min_digits) reversed[n++]='0';
+    while (n) *dst++=reversed[--n];
+    *dst=0; return dst;
+}
+void format_time(char* dst, uint32_t seconds) {
+    uint32_t minutes = seconds/60u;
+    dst=decimal(dst,minutes/60u,2); *dst++=':';
+    dst=decimal(dst,minutes%60u,2); *dst++=':';
+    decimal(dst,seconds%60u,2);
+}
+void show_contrast(Oled& display, uint8_t contrast) {
+    char buf[16] = "Level: ";
+    decimal(buf+7, contrast);
+    Font::center_print(display,3,"                     ");
+    Font::center_print(display,3,buf);
+}
+}
+
+
 MenuApp::MenuApp()
-    : display(4, 5, 400000, 0x3C, 128, 64, 132),
+    : display(),
       remote(15)
 {
-    if (!display.init())
-    {
-        while (true){}
+    while (!display.init()) {
+        HardwareUtil::debug("OLED init failed; I2C abort=0x");
+        HardwareUtil::debug_hex(HardwareUtil::i2c_last_abort());
+        HardwareUtil::debug("\r\n");
+        HardwareUtil::my_sleep_ms(1000);
     }
-    if(boot_offset_us == 0)
-    {
-        boot_offset_us = HardwareUtil::get_boot_offset_us();
-    }
+    HardwareUtil::debug("OLED ready at 0x");
+    HardwareUtil::debug_hex(display.get_address());
+    HardwareUtil::debug("\r\n");
+    boot_offset_us = HardwareUtil::get_boot_offset_us();
     display.clear();
 
     bootSequence();
@@ -21,6 +59,9 @@ MenuApp::MenuApp()
 // Main loop 
 void MenuApp::run()
 {
+    drawMenu();
+    previousCursor = cursorLocation;
+    menuNeedsRedraw = false;
     while (true)
     {
         IrButton btn = remote.getButton();
@@ -44,8 +85,6 @@ void MenuApp::run()
             if (cursorLocation < 1) cursorLocation = 6;
             if (cursorLocation > 6) cursorLocation = 1;
 
-            // Simple debounce + visual delay
-            HardwareUtil::my_sleep_ms(200);
 
             // Handle selection (OK)
             if (btn == IrButton::BUTTON_OK)
@@ -75,40 +114,39 @@ void MenuApp::run()
             menuNeedsRedraw = false;
         }
 
-        // Light sleep when idle — prevents 100% CPU and flicker
-        HardwareUtil::my_sleep_ms(50);
+        // The decoder polls with a bounded timeout.
+        // Poll without an idle gap: NEC header is only 9 ms.
     }
 }
 
 // Change the Oled contrast
 void MenuApp::printContrast()
 {
-    // static uint8_t contrast = 0xCF;
     display.clear();
     Font::center_print(display, 1, "Contrast");
-    char buf[16];
-    snprintf(buf, sizeof(buf), "Level: %d", contrast);
-    Font::center_print(display, 3, buf);
+    show_contrast(display, contrast);
     Font::center_print(display, 5, "Up/Down to adjust");
     
     while (true) {
         IrButton btn = remote.getButton();
         if (btn == IrButton::BUTTON_UP)
         {
-            if (contrast < 255) contrast += 5;
+            contrast = contrast > 250 ? 255 : contrast + 5;
             display.set_contrast(contrast);
+            show_contrast(display, contrast);
         }
         if (btn == IrButton::BUTTON_DOWN)
         {
-            if (contrast > 5) contrast -= 5;
+            contrast = contrast < 5 ? 0 : contrast - 5;
             display.set_contrast(contrast);
+            show_contrast(display, contrast);
         }
         if (btn == IrButton::BUTTON_OK || btn == IrButton::BUTTON_BACK)
         {
             menuNeedsRedraw = true;
             break;
         }
-        HardwareUtil::my_sleep_ms(50);
+        // Poll without an idle gap: NEC header is only 9 ms.
     }
 }
 
@@ -119,12 +157,7 @@ void MenuApp::printUptime()
     char buf[32];
     uint64_t now = HardwareUtil::get_current_us();
     uint64_t uptime_us = now - boot_offset_us; // subtract boot offset in microseconds
-    uint32_t seconds = uptime_us / 1000000ULL;
-    uint32_t minutes = seconds / 60;
-    uint32_t hours   = minutes / 60;
-    seconds %= 60;
-    minutes %= 60;
-    snprintf(buf, sizeof(buf), "%02u:%02u:%02u", hours, minutes, seconds);
+    format_time(buf, seconds_from_us(uptime_us));
     Font::center_print(display, 1, "Uptime");
     Font::center_print(display, 3, buf);
     Font::center_print(display, 5, "Any key to exit");
@@ -138,12 +171,7 @@ void MenuApp::printUptime()
         if (now - last_update >= 5000000ULL)   // 5 seconds in µs
         {
             uptime_us = now - boot_offset_us;
-            seconds = uptime_us / 1000000ULL;
-            minutes = seconds / 60;
-            hours   = minutes / 60;
-            seconds %= 60;
-            minutes %= 60;
-            snprintf(buf, sizeof(buf), "%02u:%02u:%02u", hours, minutes, seconds);
+            format_time(buf, seconds_from_us(uptime_us));
             display.clear();
             Font::center_print(display, 1, "Uptime");
             Font::center_print(display, 3, buf);
@@ -158,7 +186,7 @@ void MenuApp::printUptime()
             menuNeedsRedraw = true;
             break;
         }
-        HardwareUtil::my_sleep_ms(50);  // light sleep to not burn CPU
+        // Poll without an idle gap: NEC header is only 9 ms.
     }
 }
 
@@ -190,7 +218,7 @@ void MenuApp::bootSequence()
     Font::center_print(display, 3, PROJECT_VERSION);
     Font::center_print(display, 5, "PRESS ANY KEY");
 
-    HardwareUtil::my_sleep_ms(2000);
+    while (remote.getButton() == IrButton::NONE) {}
 }
 
 // Menu selection
@@ -203,12 +231,12 @@ void MenuApp::okButtonPress()
         case 2:
         {
             printUptime();
-            break;
+            return;
         }
         case 3:
         {
             printContrast();
-            break;
+            return;
         }
         
         default: break;

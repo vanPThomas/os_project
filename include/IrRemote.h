@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
 #include "HardwareUtil.h"
 
 // needs to be changed based on your remote
@@ -30,7 +30,7 @@ enum class IrButton : uint8_t
 class IrRemote
 {
 public:
-    explicit IrRemote(uint32_t pin = 15, uint32_t timeout_ms = 800);
+    explicit IrRemote(uint32_t pin = 15, uint32_t timeout_ms = 20);
     ~IrRemote() = default;
 
     // Returns NONE if no valid new press or timeout/repeat

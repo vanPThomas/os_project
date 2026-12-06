@@ -1,54 +1,34 @@
 #pragma once
-
-// #include "pico/stdlib.h"
-// #include "hardware/i2c.h"
-#include <cstdint>
-#include <cstring>
-#include <cstddef>  // for size_t
+#include <stdint.h>
+#include <stddef.h>
 #include "HardwareUtil.h"
 
-class Oled
-{
+class Oled {
 public:
-    Oled(uint32_t sda_pin = 4,
-     uint32_t scl_pin = 5,
-     uint32_t speed_hz = 400000,
-     uint8_t addr = 0x3C,
-     uint16_t width = 128,
-     uint16_t height = 64,
-     uint16_t ram_width = 132);  // SH1106 needs 132 columns internally
-
+    Oled(uint32_t sda_pin = 4, uint32_t scl_pin = 5, uint32_t speed_hz = OLED_SPEED,
+         uint8_t addr = OLED_ADDRESS, uint16_t width = 128, uint16_t height = 64,
+         uint16_t ram_width = OLED_RAM_WIDTH);
     ~Oled() = default;
-
-    bool init();                    // returns true on success
-    void clear();
+    bool init();
+    bool clear();
     void set_contrast(uint8_t level);
     void invert(bool on);
     void display_on(bool on);
-
-    // Core low-level methods
     bool cmd(uint8_t cmd);
     bool data(const uint8_t* buf, size_t len);
-
-    // basic drawing helpers
-    void set_cursor(uint8_t col, uint8_t page);
-    void draw_byte(uint8_t col, uint8_t page, uint8_t byte); // single column
-
-    // Getters
-    uint16_t get_width()  const { return width_;  }
+    // Visible coordinates: driver applies the controller's RAM column offset.
+    bool set_cursor(uint8_t col, uint8_t page);
+    void draw_byte(uint8_t col, uint8_t page, uint8_t byte);
+    uint16_t get_width() const { return width_; }
     uint16_t get_height() const { return height_; }
-
+    uint8_t get_address() const { return addr_; }
 private:
-    // i2c_inst_t* i2c_;
-    uint32_t sda_pin_;
-    uint32_t scl_pin_;
-    uint32_t speed_hz_;
+    uint32_t sda_pin_, scl_pin_, speed_hz_;
     uint8_t addr_;
-    uint16_t width_;       // visible width (usually 128)
-    uint16_t height_;      // visible height (64)
-    uint16_t ram_width_;   // internal RAM columns (128 or 132)
-    uint8_t  pages_;       // height / 8
-
+    uint16_t width_, height_, ram_width_;
+    uint8_t pages_;
     bool write_blocking(const uint8_t* buf, size_t len);
-    void init_sequence();
+    bool init_sequence();
+    bool commands(const uint8_t* buf, size_t len);
+    bool raw_cursor(uint8_t col, uint8_t page);
 };

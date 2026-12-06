@@ -1,8 +1,7 @@
 #pragma once
 
 #include "Oled.h"
-#include <cstdint>
-#include <cstring>
+#include <stdint.h>
 
 namespace Font {
 
@@ -149,27 +148,28 @@ namespace Font {
         &missing, &missing, &missing, &missing
     };
     
-    static void draw(Oled& display, uint8_t char_col, uint8_t page, const Glyph& g) {
-        uint8_t start_col = char_col * WIDTH + 2; // SH1106 offset
+    inline void draw(Oled& display, uint8_t char_col, uint8_t page, const Glyph& g) {
+        uint8_t start_col = char_col * WIDTH; // controller offset is handled by Oled
 
-        display.set_cursor(start_col, page);
-        display.data(g, WIDTH);
+        if (display.set_cursor(start_col, page)) display.data(g, WIDTH);
     }
 
     // print data to desired location
-    static void print(Oled& display, uint8_t col, uint8_t page, const char* str) {
+    inline void print(Oled& display, uint8_t col, uint8_t page, const char* str) {
         while (*str && col < display.get_width() / WIDTH) {
-            const Glyph* g = lookup[static_cast<uint8_t>(*str)];
+            const uint8_t ch = static_cast<uint8_t>(*str);
+            const Glyph* g = ch < 127 ? lookup[ch] : &missing;
             draw(display, col++, page, *g);
             ++str;
         }
     }
 
     // print data centered in the page
-    static void center_print(Oled& display, uint8_t page, const char* str) {
-        uint8_t len = 0;
+    inline void center_print(Oled& display, uint8_t page, const char* str) {
+        size_t len = 0;
         while (str[len]) ++len;
-        uint8_t start_col = (display.get_width() / WIDTH - len) / 2;
+        const size_t cols = display.get_width() / WIDTH;
+        uint8_t start_col = len >= cols ? 0 : (cols - len) / 2;
         print(display, start_col, page, str);
     }
 }

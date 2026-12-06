@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0] - 2026-12-06
+
+First fully SDK-independent bare-metal release.
+
+### Added
+- Custom second-stage bootloader, ARM startup code, linker script and minimal C++ runtime.
+- Standalone CMake build with GNU Arm Embedded or Clang/LLD and local Python UF2 generation.
+- Separate SH1106 and SSD1306 initialization, OLED-only diagnostics, I2C address fallback and optional UART logs.
+- Host-side OLED protocol tests and firmware image validation.
+
+### Changed
+- Removed the remaining Pico SDK dependencies; firmware links without libc, libstdc++ or compiler runtime libraries.
+- Configure clocks directly using the 12 MHz crystal; default I2C speed is 100 kHz.
+- Preserve the existing menu, font and NEC remote mapping; replace snprintf with local number formatting.
+
+### Fixed
+- Correct RP2040 GPIO, timer and I2C register addresses, reset masks and interrupt handling.
+- Add bounded I2C and IR waits, failed-transaction recovery and correct OLED column addressing.
+- Fix contrast overflow and live display updates.
+- Explicitly read I2C read-to-clear registers for GCC compatibility.
+
+### Verified
+- All four controller/menu/diagnostic combinations built with Clang 17; firmware structure and host OLED tests passed.
+- Default full firmware built with GNU Arm GCC 16.2.0 and had no unresolved symbols (5,628 flash bytes before the release version bump).
+- Successful physical boot and OLED output reported on the Pico W with the default firmware. Alternative controller, 400 kHz I2C and comprehensive IR testing are not separately confirmed.
+
+---
+
 ## [0.3.2] - 2026-03-06
 ### Changed
 - Removed all pico-SDK functions from IrRemote, replacing them by custom baremetal functions
@@ -83,7 +111,7 @@ Initial public release
 - IR button recognition
 - Basic boot screen and interaction loop
 
-## [Unreleased]
+## Historical pre-release notes
 
 ### Added
 - Initial boot animation with "Booting..." dots

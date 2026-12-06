@@ -1,9 +1,8 @@
 #pragma once
-#include <stdio.h>
 #include "Oled.h"
 #include "IrRemote.h"
 #include "Font.h"
-#include <cstdint>
+#include <stdint.h>
 #include "HardwareUtil.h"
 
 class MenuApp
@@ -11,7 +10,7 @@ class MenuApp
 public:
     MenuApp();
 
-    void run();
+    [[noreturn]] void run();
 
 private:
     Oled display;

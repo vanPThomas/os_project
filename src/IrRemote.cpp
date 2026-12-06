@@ -40,52 +40,29 @@ IrButton IrRemote::getButton()
 
 uint8_t IrRemote::readRawButtonId()
 {
-    uint64_t now = HardwareUtil::get_current_us();
-    uint64_t start;
+    // Measure bounded pulses, rejecting truncated frames or a stuck IR pin.
+    auto pulse = [this](bool level, uint32_t max_us, uint32_t& width) {
+        const uint64_t start = HardwareUtil::get_current_us();
+        while (HardwareUtil::read_gpio(_pin) == level) {
+            if (HardwareUtil::get_current_us() - start > max_us) return false;
+        }
+        width = static_cast<uint32_t>(HardwareUtil::get_current_us() - start);
+        return true;
+    };
+    uint32_t width;
+    if (!pulse(true, _timeout_ms * 1000u, width)) return 0;
+    if (!pulse(false, 11000, width) || width < 7500) return 0;
+    if (!pulse(true, 5500, width) || width < 3500) return 0;
     uint32_t code = 0;
-
-    // Wait for start falling edge
-    while (HardwareUtil::read_gpio(_pin) && (HardwareUtil::get_current_us() - now < _timeout_ms * 1000ULL)) {}
-    if (HardwareUtil::read_gpio(_pin)) return 0;
-
-    // Header low (~9 ms)
-    start = HardwareUtil::get_current_us();
-    while (!HardwareUtil::read_gpio(_pin)) {}
-    uint64_t header_low = HardwareUtil::get_current_us() - start;
-    if (header_low < 7500 || header_low > 11000) return 0;
-
-    // Header high (~4.5 ms)
-    start = HardwareUtil::get_current_us();
-    while (HardwareUtil::read_gpio(_pin)) {}
-    uint64_t header_high = HardwareUtil::get_current_us() - start;
-    if (header_high < 3500 || header_high > 5500) return 0;
-
-    // Read 32 bits
-    for (int i = 0; i < 32; ++i) {
-        start = HardwareUtil::get_current_us();
-        while (!HardwareUtil::read_gpio(_pin)) {}
-        uint64_t bit_low = HardwareUtil::get_current_us() - start;
-        if (bit_low < 350 || bit_low > 850) return 0;
-
-        start = HardwareUtil::get_current_us();
-        while (HardwareUtil::read_gpio(_pin)) {}
-        uint64_t bit_high = HardwareUtil::get_current_us() - start;
-
-        code >>= 1;
-        if (bit_high > 1200) code |= 0x80000000;
+    for (unsigned i=0;i<32;++i) {
+        if (!pulse(false, 850, width) || width < 350) return 0;
+        if (!pulse(true, 2100, width)) return 0;
+        if (width >= 1200 && width <= 2100) code |= 1u << i;
+        else if (width < 300 || width > 900) return 0;
     }
-
-    if (code == 0xFFFFFFFF) return 0;  // repeat
-
-    uint8_t addr  = (code >> 24) & 0xFF;
-    uint8_t naddr = (code >> 16) & 0xFF;
-    uint8_t cmd   = (code >>  8) & 0xFF;
-    uint8_t ncmd  =  code        & 0xFF;
-
-    // Validate NEC checksum
-    if (addr == (uint8_t)~naddr && cmd == (uint8_t)~ncmd) {
-        return naddr;
-    }
-
+    // NEC transmits address, inverse address, command, inverse command, LSB first.
+    const uint8_t addr = code, inv_addr = code >> 8;
+    const uint8_t cmd = code >> 16, inv_cmd = code >> 24;
+    if (uint8_t(addr ^ inv_addr) == 0xff && uint8_t(cmd ^ inv_cmd) == 0xff) return cmd;
     return 0;
 }

@@ -55,3 +55,9 @@ info/
 # Misc
 .DS_Store
 Thumbs.db
+!cmake/
+!cmake/arm-none-eabi.cmake
+
+# Local cross-build variants and Python cache
+build-*/
+__pycache__/
